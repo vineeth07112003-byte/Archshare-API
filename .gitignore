@@ -9,3 +9,4 @@ venv/
 dist/
 build/
 data/uploads/
+*node_modules/
