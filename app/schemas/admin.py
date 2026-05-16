@@ -16,8 +16,26 @@ class AdminStatsResponse(BaseModel):
     total_views: int = Field(ge=0, default=0)
     total_likes: int = Field(ge=0, default=0)
     total_shares: int = Field(ge=0, default=0)
-    open_reports: int = Field(ge=0, default=0)
-    active_users: int = Field(ge=0, default=0)
+    pending_reports: int = Field(ge=0, default=0)
+    new_users_30d: int = Field(ge=0, default=0)
+
+
+class Category(BaseModel):
+    id: int
+    name: str
+    slug: str
+    description: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
+class CreateCategoryRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    slug: str = Field(min_length=1, max_length=100)
+    description: Optional[str] = None
+
+
+class DeleteCategoryResponse(BaseModel):
+    message: str = Field(default="Category deleted")
 
 
 class SuspendUserResponse(BaseModel):

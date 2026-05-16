@@ -3,40 +3,22 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field
-
-from app.schemas.users import UserPublic
+from pydantic import BaseModel, Field
 
 
 class CreateCommentRequest(BaseModel):
+    post_id: int
     content: str = Field(min_length=1, max_length=2000)
+    parent_id: Optional[int] = None
 
 
 class Comment(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     id: int
     post_id: int
     user_id: int
     parent_id: Optional[int] = None
     content: str
     created_at: datetime
-    author: Optional[UserPublic] = None
+    username: str = ""
+    profile_image_url: Optional[str] = None
     replies: list["Comment"] = Field(default_factory=list)
-
-
-class CreateCommentResponse(BaseModel):
-    comment: Comment
-
-
-class ReplyRequest(BaseModel):
-    content: str = Field(min_length=1, max_length=2000)
-
-
-class ReplyResponse(BaseModel):
-    reply: Comment
-
-
-class ListCommentsResponse(BaseModel):
-    items: list[Comment]
-

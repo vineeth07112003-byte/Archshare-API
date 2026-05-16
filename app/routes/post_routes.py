@@ -7,6 +7,26 @@ from app.utils.dependencies import get_current_user, get_optional_user
 router = APIRouter(prefix="/posts", tags=["posts"])
 
 
+@router.get("", summary="List / feed posts")
+def list_posts(
+    tab: str = Query(default="latest"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=12, ge=1, le=100),
+    current_user: dict | None = Depends(get_optional_user),
+) -> dict:
+    user_id = int(current_user["id"]) if current_user else None
+    return PostService.list_posts(page, page_size, tab, user_id)
+
+
+@router.get("/saved")
+def get_saved_posts(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=12, ge=1, le=100),
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+    return PostService.get_saved(int(current_user["id"]), page, page_size)
+
+
 @router.post("", response_model=CreatePostResponse)
 def create_post(
     payload: CreatePostRequest,
@@ -15,12 +35,9 @@ def create_post(
     return PostService.create(int(current_user["id"]), payload)
 
 
-@router.get("")
-def list_posts(
-    page: int = Query(default=1, ge=1),
-    limit: int = Query(default=20, ge=1, le=100),
-) -> dict:
-    return PostService.list_posts(page, limit)
+@router.get("/{slug}/related")
+def related_posts(slug: str) -> list[dict]:
+    return PostService.get_related(slug)
 
 
 @router.get("/{slug}", response_model=PostDetail)

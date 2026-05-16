@@ -12,6 +12,7 @@ logger = logging.getLogger("archshare")
 
 from app.routes.admin_routes import router as admin_router
 from app.routes.auth_routes import router as auth_router
+from app.routes.category_routes import router as category_router
 from app.routes.comment_routes import router as comment_router
 from app.routes.interaction_routes import router as interaction_router
 from app.routes.notification_routes import router as notification_router
@@ -45,6 +46,7 @@ def create_app() -> FastAPI:
     app.include_router(upload_router)
     app.include_router(search_router)
     app.include_router(notification_router)
+    app.include_router(category_router)
     app.include_router(admin_router)
 
     @app.get("/health")

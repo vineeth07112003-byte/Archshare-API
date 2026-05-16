@@ -4,13 +4,32 @@ import os
 from functools import lru_cache
 from urllib.parse import unquote, urlparse
 
+import httpx
 from supabase import Client, create_client
 from storage3.utils import StorageException
 
 
 @lru_cache
 def get_supabase() -> Client:
-    return create_client(os.getenv("SUPABASE_URL", "").rstrip("/"), os.getenv("SUPABASE_KEY", ""))
+    client = create_client(os.getenv("SUPABASE_URL", "").rstrip("/"), os.getenv("SUPABASE_KEY", ""))
+    _force_http1(client)
+    return client
+
+
+def _force_http1(client: Client) -> None:
+    """Replace the postgrest httpx session with an HTTP/1.1-only client.
+
+    httpcore's HTTP/2 connection pool on Windows raises WinError 10035
+    (WSAEWOULDBLOCK) when a multiplexed connection goes stale between
+    requests. HTTP/1.1 keep-alive handles this gracefully instead.
+    """
+    old = client.postgrest.session
+    client.postgrest.session = httpx.Client(
+        base_url=old.base_url,
+        headers=dict(old.headers),
+        timeout=httpx.Timeout(30.0),
+        http2=False,
+    )
 
 
 def storage_bucket():

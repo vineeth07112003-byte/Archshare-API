@@ -2,72 +2,68 @@ from __future__ import annotations
 
 from app.clients.supabase_client import get_supabase
 from app.helpers.pagination_helper import to_offset
-from app.schemas.posts import PostListItem, PostStats
-from app.schemas.search import SearchQuery, SearchResponse
+from app.helpers.post_helper import post_flat
 
+
+def _escape_pgrst(value: str) -> str:
+    """Escape characters that break PostgREST or_() filter syntax (commas, parens, dots)."""
+    return value.replace("\\", "\\\\").replace(",", "\\,").replace("(", "\\(").replace(")", "\\)")
+
+
+def _apply_filters(query, q, location, year, category_id):
+    if q:
+        safe = _escape_pgrst(q)
+        query = query.or_(f"title.ilike.%{safe}%,description.ilike.%{safe}%,location.ilike.%{safe}%")
+    if location:
+        query = query.ilike("location", f"%{location}%")
+    if year:
+        query = query.eq("year", year)
+    if category_id:
+        query = query.eq("category_id", category_id)
+    return query
 
 class SearchService:
     @staticmethod
-    def search(query: SearchQuery) -> SearchResponse:
+    def search(q: str | None, category: str | None, location: str | None,
+               year: int | None, page: int, page_size: int) -> dict:
         sb = get_supabase()
-        offset = to_offset(query.page, query.limit)
-        q = (query.q or "").strip() or None
-        category = (query.category or "").strip() or None
-        location = (query.location or "").strip() or None
-        year = query.year
+        offset = to_offset(page, page_size)
 
-        # Resolve category_id if category slug/name provided
+        search_q = (q or "").strip() or None
+        search_loc = (location or "").strip() or None
+        search_cat = (category or "").strip() or None
+
         category_id: int | None = None
-        if category:
+        if search_cat:
             cat = sb.table("categories").select("id").or_(
-                f"slug.eq.{category},name.eq.{category}"
+                f"slug.eq.{search_cat},name.ilike.%{search_cat}%"
             ).execute().data
-            if cat:
-                category_id = cat[0]["id"]
-            else:
-                return SearchResponse(results=[], total=0, page=query.page, limit=query.limit)
+            if not cat:
+                return {"items": [], "total": 0, "page": page, "page_size": page_size, "has_next": False}
+            category_id = cat[0]["id"]
 
-        # Build filtered query
-        base = sb.table("posts").select("*")
-        if q:
-            base = base.or_(f"title.ilike.%{q}%,description.ilike.%{q}%")
-        if location:
-            base = base.eq("location", location)
-        if year:
-            base = base.eq("year", year)
-        if category_id:
-            base = base.eq("category_id", category_id)
+        # Count query (separate builder — do NOT reuse for data)
+        count_q = sb.table("posts").select("id", count="exact")
+        count_q = _apply_filters(count_q, search_q, search_loc, year, category_id)
+        total = count_q.execute().count or 0
 
-        total_result = base.select("id", count="exact").execute()
-        total = total_result.count or 0
+        # Data query (fresh builder)
+        data_q = sb.table("posts").select("*")
+        data_q = _apply_filters(data_q, search_q, search_loc, year, category_id)
+        rows = (
+            data_q
+            .order("views_count", desc=True)
+            .order("created_at", desc=True)
+            .range(offset, offset + page_size - 1)
+            .execute()
+            .data
+        )
 
-        rows = base.order("views_count", desc=True).order("created_at", desc=True).limit(query.limit).offset(offset).execute().data
-
-        items: list[PostListItem] = []
-        for row in rows:
-            pid = row["id"]
-            likes = sb.table("likes").select("id", count="exact").eq("post_id", pid).execute().count or 0
-            comments = sb.table("comments").select("id", count="exact").eq("post_id", pid).execute().count or 0
-            saves = sb.table("saves").select("id", count="exact").eq("post_id", pid).execute().count or 0
-            stats = PostStats(
-                likes_count=likes,
-                comments_count=comments,
-                saves_count=saves,
-                views_count=row.get("views_count") or 0,
-                shares_count=row.get("shares_count") or 0,
-            )
-            items.append(PostListItem(
-                id=row["id"],
-                user_id=row["user_id"],
-                title=row["title"],
-                slug=row["slug"],
-                caption=row.get("caption"),
-                category_id=row.get("category_id"),
-                location=row.get("location"),
-                year=row.get("year"),
-                cover_image_url=row.get("cover_image_url"),
-                created_at=row["created_at"],
-                stats=stats,
-            ))
-
-        return SearchResponse(results=items, total=total, page=query.page, limit=query.limit)
+        items = [post_flat(row, sb) for row in rows]
+        return {
+            "items": items,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "has_next": (offset + len(items)) < total,
+        }

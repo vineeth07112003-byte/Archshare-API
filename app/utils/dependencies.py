@@ -8,7 +8,6 @@ from jose import JWTError
 from app.clients.supabase_client import get_supabase
 from app.helpers.auth_helpers import decode_access_token
 
-
 def get_current_user(authorization: str | None = Header(default=None)) -> dict[str, Any]:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing token")

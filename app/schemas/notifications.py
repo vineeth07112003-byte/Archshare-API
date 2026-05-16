@@ -5,8 +5,6 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.users import UserPublic
-
 
 class Notification(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -19,14 +17,20 @@ class Notification(BaseModel):
     is_read: bool = False
     created_at: datetime
 
-    actor: Optional[UserPublic] = None
+    # Flat denormalized fields the UI uses
+    actor_username: Optional[str] = None
+    actor_profile_image_url: Optional[str] = None
+    post_slug: Optional[str] = None
+    post_title: Optional[str] = None
 
 
 class ListNotificationsResponse(BaseModel):
-    notifications: list[Notification]
-    unread_count: int = Field(ge=0, default=0)
+    items: list[Notification]
+    total: int = Field(ge=0, default=0)
+    page: int = Field(ge=1, default=1)
+    page_size: int = Field(ge=1, default=20)
+    has_next: bool = False
 
 
 class MarkReadResponse(BaseModel):
     message: str = Field(default="Marked as read")
-

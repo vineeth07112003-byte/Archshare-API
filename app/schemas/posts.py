@@ -13,8 +13,19 @@ class PostImage(BaseModel):
 
     id: int
     image_url: HttpUrl
+    description: Optional[str] = None
     display_order: int = Field(ge=0)
     created_at: datetime
+
+
+class GalleryImageInput(BaseModel):
+    url: HttpUrl
+    description: Optional[str] = None
+
+
+class GalleryImageOut(BaseModel):
+    url: str
+    description: Optional[str] = None
 
 
 class PostStats(BaseModel):
@@ -39,7 +50,7 @@ class PostBase(BaseModel):
 
 class CreatePostRequest(PostBase):
     cover_image_url: HttpUrl
-    gallery_image_urls: list[HttpUrl] = Field(default_factory=list, max_length=20)
+    gallery_images: list[GalleryImageInput] = Field(default_factory=list, max_length=20)
 
 
 class UpdatePostRequest(BaseModel):
@@ -53,7 +64,7 @@ class UpdatePostRequest(BaseModel):
     area: Optional[float] = Field(default=None, ge=0)
     materials: Optional[str] = Field(default=None, max_length=500)
     cover_image_url: Optional[HttpUrl] = None
-    gallery_image_urls: Optional[list[HttpUrl]] = None
+    gallery_images: Optional[list[GalleryImageInput]] = None
     status: Optional[str] = Field(default=None, max_length=32)
 
 
@@ -95,6 +106,7 @@ class PostDetail(BaseModel):
 
     author: Optional[UserPublic] = None
     images: list[PostImage] = Field(default_factory=list)
+    gallery_images: list[GalleryImageOut] = Field(default_factory=list)
     stats: PostStats = Field(default_factory=PostStats)
     is_liked: Optional[bool] = None
     is_saved: Optional[bool] = None

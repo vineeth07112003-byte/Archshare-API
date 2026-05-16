@@ -7,6 +7,9 @@ from app.schemas.admin import (
     AdminReportsResponse,
     AdminStatsResponse,
     AdminUsersResponse,
+    Category,
+    CreateCategoryRequest,
+    DeleteCategoryResponse,
     Report,
     SuspendUserResponse,
 )
@@ -17,9 +20,11 @@ from app.schemas.users import UserPublic
 class AdminService:
     @staticmethod
     def stats() -> AdminStatsResponse:
+        from datetime import datetime, timedelta, timezone
         sb = get_supabase()
         total_views_rows = sb.table("posts").select("views_count").execute().data
         total_views = sum(r.get("views_count") or 0 for r in total_views_rows)
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
         return AdminStatsResponse(
             total_users=sb.table("users").select("id", count="exact").execute().count or 0,
             total_posts=sb.table("posts").select("id", count="exact").execute().count or 0,
@@ -27,8 +32,8 @@ class AdminService:
             total_views=total_views,
             total_likes=sb.table("likes").select("id", count="exact").execute().count or 0,
             total_shares=sb.table("shares").select("id", count="exact").execute().count or 0,
-            open_reports=sb.table("reports").select("id", count="exact").eq("status", "open").execute().count or 0,
-            active_users=sb.table("users").select("id", count="exact").eq("status", "active").execute().count or 0,
+            pending_reports=sb.table("reports").select("id", count="exact").eq("status", "pending").execute().count or 0,
+            new_users_30d=sb.table("users").select("id", count="exact").gte("created_at", cutoff).execute().count or 0,
         )
 
     @staticmethod
@@ -65,3 +70,25 @@ class AdminService:
         sb = get_supabase()
         rows = sb.table("reports").select("*").order("created_at", desc=True).execute().data
         return AdminReportsResponse(reports=[Report(**r) for r in rows])
+
+    @staticmethod
+    def categories() -> list[Category]:
+        sb = get_supabase()
+        rows = sb.table("categories").select("*").order("name").execute().data
+        return [Category(**r) for r in rows]
+
+    @staticmethod
+    def create_category(data: CreateCategoryRequest) -> Category:
+        sb = get_supabase()
+        result = sb.table("categories").insert({
+            "name": data.name,
+            "slug": data.slug,
+            "description": data.description,
+        }).execute()
+        return Category(**result.data[0])
+
+    @staticmethod
+    def delete_category(category_id: int) -> DeleteCategoryResponse:
+        sb = get_supabase()
+        sb.table("categories").delete().eq("id", category_id).execute()
+        return DeleteCategoryResponse()
