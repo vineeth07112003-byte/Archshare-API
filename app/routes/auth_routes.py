@@ -1,7 +1,5 @@
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from fastapi import APIRouter
 
-from app.clients.ssms_client import get_db
 from app.schemas.auth import (
     ForgotPasswordRequest,
     ForgotPasswordResponse,
@@ -17,13 +15,13 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", response_model=RegisterResponse)
-def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> RegisterResponse:
-    return AuthService.register(db, payload)
+def register(payload: RegisterRequest) -> RegisterResponse:
+    return AuthService.register(payload)
 
 
 @router.post("/login", response_model=LoginResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)) -> LoginResponse:
-    return AuthService.login(db, payload)
+def login(payload: LoginRequest) -> LoginResponse:
+    return AuthService.login(payload)
 
 
 @router.post("/logout", response_model=LogoutResponse)
@@ -32,5 +30,5 @@ def logout() -> LogoutResponse:
 
 
 @router.post("/forgot-password", response_model=ForgotPasswordResponse)
-def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)) -> ForgotPasswordResponse:
-    return AuthService.forgot_password(db, payload)
+def forgot_password(payload: ForgotPasswordRequest) -> ForgotPasswordResponse:
+    return AuthService.forgot_password(payload)

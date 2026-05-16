@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 from fastapi import HTTPException, status
-from sqlalchemy import text
-from sqlalchemy.orm import Session
 
+from app.clients.supabase_client import get_supabase
 from app.helpers.auth_helpers import create_access_token, hash_password, verify_password
 from app.schemas.auth import (
     ForgotPasswordRequest,
@@ -18,43 +17,38 @@ from app.schemas.auth import (
 
 class AuthService:
     @staticmethod
-    def register(db: Session, payload: RegisterRequest) -> RegisterResponse:
-        existing = db.execute(
-            text("SELECT id FROM users WHERE email=:email OR username=:username"),
-            {"email": payload.email, "username": payload.username},
-        ).first()
-        if existing:
+    def register(payload: RegisterRequest) -> RegisterResponse:
+        sb = get_supabase()
+        existing = sb.table("users").select("id").or_(
+            f"email.eq.{payload.email},username.eq.{payload.username}"
+        ).execute()
+        if existing.data:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User already exists")
 
-        password_hash = hash_password(payload.password)
-        row = db.execute(
-            text(
-                """
-                INSERT INTO users (username, full_name, email, password_hash, role, status, created_at)
-                OUTPUT INSERTED.id, INSERTED.username, INSERTED.email, INSERTED.created_at
-                VALUES (:username, :full_name, :email, :password_hash, 'user', 'active', SYSUTCDATETIME())
-                """
-            ),
-            {
-                "username": payload.username,
-                "full_name": payload.full_name,
-                "email": payload.email,
-                "password_hash": password_hash,
-            },
-        ).first()
-        db.commit()
-        return RegisterResponse(**dict(row._mapping))
+        result = sb.table("users").insert({
+            "username": payload.username,
+            "full_name": payload.full_name,
+            "email": payload.email,
+            "password_hash": hash_password(payload.password),
+            "role": "user",
+            "status": "active",
+        }).execute()
+        row = result.data[0]
+        return RegisterResponse(
+            user_id=row["id"],
+            username=row["username"],
+            email=row["email"],
+            created_at=row["created_at"],
+        )
 
     @staticmethod
-    def login(db: Session, payload: LoginRequest) -> LoginResponse:
-        row = db.execute(
-            text("SELECT id, password_hash, role FROM users WHERE email=:email"),
-            {"email": payload.email},
-        ).first()
-        if not row:
+    def login(payload: LoginRequest) -> LoginResponse:
+        sb = get_supabase()
+        result = sb.table("users").select("id, password_hash, role").eq("email", payload.email).execute()
+        if not result.data:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
-        user = dict(row._mapping)
+        user = result.data[0]
         if not verify_password(payload.password, user["password_hash"]):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
 
@@ -71,6 +65,5 @@ class AuthService:
         return LogoutResponse()
 
     @staticmethod
-    def forgot_password(_db: Session, _payload: ForgotPasswordRequest) -> ForgotPasswordResponse:
+    def forgot_password(_payload: ForgotPasswordRequest) -> ForgotPasswordResponse:
         return ForgotPasswordResponse()
-

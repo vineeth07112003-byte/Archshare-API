@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import text
-from sqlalchemy.orm import Session
-
+from app.clients.supabase_client import get_supabase
 from app.schemas.admin import (
     AdminDeletePostResponse,
     AdminPostsResponse,
@@ -18,54 +16,52 @@ from app.schemas.users import UserPublic
 
 class AdminService:
     @staticmethod
-    def stats(db: Session) -> AdminStatsResponse:
+    def stats() -> AdminStatsResponse:
+        sb = get_supabase()
+        total_views_rows = sb.table("posts").select("views_count").execute().data
+        total_views = sum(r.get("views_count") or 0 for r in total_views_rows)
         return AdminStatsResponse(
-            total_users=db.execute(text("SELECT COUNT(1) FROM users")).scalar_one(),
-            total_posts=db.execute(text("SELECT COUNT(1) FROM posts")).scalar_one(),
-            total_comments=db.execute(text("SELECT COUNT(1) FROM comments")).scalar_one(),
-            total_views=db.execute(text("SELECT ISNULL(SUM(views_count), 0) FROM posts")).scalar_one(),
-            total_likes=db.execute(text("SELECT COUNT(1) FROM likes")).scalar_one(),
-            total_shares=db.execute(text("SELECT COUNT(1) FROM shares")).scalar_one(),
-            open_reports=db.execute(text("SELECT COUNT(1) FROM reports WHERE status='open'")).scalar_one(),
-            active_users=db.execute(text("SELECT COUNT(1) FROM users WHERE status='active'")).scalar_one(),
+            total_users=sb.table("users").select("id", count="exact").execute().count or 0,
+            total_posts=sb.table("posts").select("id", count="exact").execute().count or 0,
+            total_comments=sb.table("comments").select("id", count="exact").execute().count or 0,
+            total_views=total_views,
+            total_likes=sb.table("likes").select("id", count="exact").execute().count or 0,
+            total_shares=sb.table("shares").select("id", count="exact").execute().count or 0,
+            open_reports=sb.table("reports").select("id", count="exact").eq("status", "open").execute().count or 0,
+            active_users=sb.table("users").select("id", count="exact").eq("status", "active").execute().count or 0,
         )
 
     @staticmethod
-    def users(db: Session) -> AdminUsersResponse:
-        rows = db.execute(
-            text("SELECT id, username, full_name, bio, profile_image AS profile_image_url, role, status, created_at FROM users")
-        ).fetchall()
-        return AdminUsersResponse(users=[UserPublic(**dict(row._mapping)) for row in rows])
+    def users() -> AdminUsersResponse:
+        sb = get_supabase()
+        rows = sb.table("users").select(
+            "id, username, full_name, bio, profile_image_url, role, status, created_at"
+        ).execute().data
+        return AdminUsersResponse(users=[UserPublic(**r) for r in rows])
 
     @staticmethod
-    def suspend_user(db: Session, user_id: int) -> SuspendUserResponse:
-        db.execute(text("UPDATE users SET status='suspended' WHERE id=:id"), {"id": user_id})
-        db.commit()
+    def suspend_user(user_id: int) -> SuspendUserResponse:
+        sb = get_supabase()
+        sb.table("users").update({"status": "suspended"}).eq("id", user_id).execute()
         return SuspendUserResponse()
 
     @staticmethod
-    def posts(db: Session) -> AdminPostsResponse:
-        rows = db.execute(
-            text(
-                """
-                SELECT id, user_id, title, slug, caption, category_id, location, year, cover_image AS cover_image_url, created_at
-                FROM posts ORDER BY created_at DESC
-                """
-            )
-        ).fetchall()
-        return AdminPostsResponse(posts=[PostListItem(**dict(row._mapping)) for row in rows])
+    def posts() -> AdminPostsResponse:
+        sb = get_supabase()
+        rows = sb.table("posts").select(
+            "id, user_id, title, slug, caption, category_id, location, year, cover_image_url, created_at"
+        ).order("created_at", desc=True).execute().data
+        return AdminPostsResponse(posts=[PostListItem(**r) for r in rows])
 
     @staticmethod
-    def delete_post(db: Session, post_id: int) -> AdminDeletePostResponse:
-        db.execute(text("DELETE FROM post_images WHERE post_id=:id"), {"id": post_id})
-        db.execute(text("DELETE FROM posts WHERE id=:id"), {"id": post_id})
-        db.commit()
+    def delete_post(post_id: int) -> AdminDeletePostResponse:
+        sb = get_supabase()
+        sb.table("post_images").delete().eq("post_id", post_id).execute()
+        sb.table("posts").delete().eq("id", post_id).execute()
         return AdminDeletePostResponse()
 
     @staticmethod
-    def reports(db: Session) -> AdminReportsResponse:
-        rows = db.execute(
-            text("SELECT id, reporter_id, post_id, reason, status, created_at FROM reports ORDER BY created_at DESC")
-        ).fetchall()
-        return AdminReportsResponse(reports=[Report(**dict(row._mapping)) for row in rows])
-
+    def reports() -> AdminReportsResponse:
+        sb = get_supabase()
+        rows = sb.table("reports").select("*").order("created_at", desc=True).execute().data
+        return AdminReportsResponse(reports=[Report(**r) for r in rows])

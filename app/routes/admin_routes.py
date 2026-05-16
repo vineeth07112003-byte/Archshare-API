@@ -1,7 +1,5 @@
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
 
-from app.clients.ssms_client import get_db
 from app.schemas.admin import (
     AdminDeletePostResponse,
     AdminPostsResponse,
@@ -17,30 +15,30 @@ router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(requir
 
 
 @router.get("/stats", response_model=AdminStatsResponse)
-def stats(db: Session = Depends(get_db)) -> AdminStatsResponse:
-    return AdminService.stats(db)
+def stats() -> AdminStatsResponse:
+    return AdminService.stats()
 
 
 @router.get("/users", response_model=AdminUsersResponse)
-def users(db: Session = Depends(get_db)) -> AdminUsersResponse:
-    return AdminService.users(db)
+def users() -> AdminUsersResponse:
+    return AdminService.users()
 
 
 @router.put("/users/{id}/suspend", response_model=SuspendUserResponse)
-def suspend_user(id: int, db: Session = Depends(get_db)) -> SuspendUserResponse:
-    return AdminService.suspend_user(db, id)
+def suspend_user(id: int) -> SuspendUserResponse:
+    return AdminService.suspend_user(id)
 
 
 @router.get("/posts", response_model=AdminPostsResponse)
-def posts(db: Session = Depends(get_db)) -> AdminPostsResponse:
-    return AdminService.posts(db)
+def posts() -> AdminPostsResponse:
+    return AdminService.posts()
 
 
 @router.delete("/posts/{id}", response_model=AdminDeletePostResponse)
-def delete_post(id: int, db: Session = Depends(get_db)) -> AdminDeletePostResponse:
-    return AdminService.delete_post(db, id)
+def delete_post(id: int) -> AdminDeletePostResponse:
+    return AdminService.delete_post(id)
 
 
 @router.get("/reports", response_model=AdminReportsResponse)
-def reports(db: Session = Depends(get_db)) -> AdminReportsResponse:
-    return AdminService.reports(db)
+def reports() -> AdminReportsResponse:
+    return AdminService.reports()

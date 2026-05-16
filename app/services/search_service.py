@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import text
-from sqlalchemy.orm import Session
-
+from app.clients.supabase_client import get_supabase
 from app.helpers.pagination_helper import to_offset
 from app.schemas.posts import PostListItem, PostStats
 from app.schemas.search import SearchQuery, SearchResponse
@@ -10,81 +8,66 @@ from app.schemas.search import SearchQuery, SearchResponse
 
 class SearchService:
     @staticmethod
-    def search(db: Session, query: SearchQuery) -> SearchResponse:
+    def search(query: SearchQuery) -> SearchResponse:
+        sb = get_supabase()
         offset = to_offset(query.page, query.limit)
         q = (query.q or "").strip() or None
         category = (query.category or "").strip() or None
         location = (query.location or "").strip() or None
         year = query.year
 
-        base_where = """
-            (:q IS NULL OR p.title LIKE '%' + :q + '%' OR p.description LIKE '%' + :q + '%')
-            AND (:location IS NULL OR p.location = :location)
-            AND (:year IS NULL OR p.year = :year)
-            AND (
-                :category IS NULL
-                OR c.slug = :category
-                OR c.name = :category
-            )
-        """
+        # Resolve category_id if category slug/name provided
+        category_id: int | None = None
+        if category:
+            cat = sb.table("categories").select("id").or_(
+                f"slug.eq.{category},name.eq.{category}"
+            ).execute().data
+            if cat:
+                category_id = cat[0]["id"]
+            else:
+                return SearchResponse(results=[], total=0, page=query.page, limit=query.limit)
 
-        count_sql = f"""
-            SELECT COUNT(1) AS cnt
-            FROM posts p
-            LEFT JOIN categories c ON c.id = p.category_id
-            WHERE {base_where}
-        """
-        total = db.execute(
-            text(count_sql),
-            {"q": q, "location": location, "year": year, "category": category},
-        ).scalar_one()
+        # Build filtered query
+        base = sb.table("posts").select("*")
+        if q:
+            base = base.or_(f"title.ilike.%{q}%,description.ilike.%{q}%")
+        if location:
+            base = base.eq("location", location)
+        if year:
+            base = base.eq("year", year)
+        if category_id:
+            base = base.eq("category_id", category_id)
 
-        rows = db.execute(
-            text(
-                f"""
-                SELECT
-                    p.id,
-                    p.user_id,
-                    p.title,
-                    p.slug,
-                    p.caption,
-                    p.category_id,
-                    p.location,
-                    p.year,
-                    p.cover_image AS cover_image_url,
-                    p.created_at,
-                    (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS likes_count,
-                    (SELECT COUNT(*) FROM comments cm WHERE cm.post_id = p.id) AS comments_count,
-                    (SELECT COUNT(*) FROM saves s WHERE s.post_id = p.id) AS saves_count,
-                    p.views_count,
-                    ISNULL(p.shares_count, 0) AS shares_count
-                FROM posts p
-                LEFT JOIN categories c ON c.id = p.category_id
-                WHERE {base_where}
-                ORDER BY p.views_count DESC, p.created_at DESC
-                OFFSET :offset ROWS FETCH NEXT :limit ROWS ONLY
-                """
-            ),
-            {
-                "q": q,
-                "location": location,
-                "year": year,
-                "category": category,
-                "offset": offset,
-                "limit": query.limit,
-            },
-        ).fetchall()
+        total_result = base.select("id", count="exact").execute()
+        total = total_result.count or 0
+
+        rows = base.order("views_count", desc=True).order("created_at", desc=True).limit(query.limit).offset(offset).execute().data
 
         items: list[PostListItem] = []
         for row in rows:
-            m = dict(row._mapping)
+            pid = row["id"]
+            likes = sb.table("likes").select("id", count="exact").eq("post_id", pid).execute().count or 0
+            comments = sb.table("comments").select("id", count="exact").eq("post_id", pid).execute().count or 0
+            saves = sb.table("saves").select("id", count="exact").eq("post_id", pid).execute().count or 0
             stats = PostStats(
-                likes_count=int(m.pop("likes_count", 0)),
-                comments_count=int(m.pop("comments_count", 0)),
-                saves_count=int(m.pop("saves_count", 0)),
-                views_count=int(m.pop("views_count", 0)),
-                shares_count=int(m.pop("shares_count", 0)),
+                likes_count=likes,
+                comments_count=comments,
+                saves_count=saves,
+                views_count=row.get("views_count") or 0,
+                shares_count=row.get("shares_count") or 0,
             )
-            items.append(PostListItem(**m, stats=stats))
+            items.append(PostListItem(
+                id=row["id"],
+                user_id=row["user_id"],
+                title=row["title"],
+                slug=row["slug"],
+                caption=row.get("caption"),
+                category_id=row.get("category_id"),
+                location=row.get("location"),
+                year=row.get("year"),
+                cover_image_url=row.get("cover_image_url"),
+                created_at=row["created_at"],
+                stats=stats,
+            ))
 
-        return SearchResponse(results=items, total=int(total), page=query.page, limit=query.limit)
+        return SearchResponse(results=items, total=total, page=query.page, limit=query.limit)

@@ -4,20 +4,14 @@ from typing import Any
 
 from fastapi import Depends, Header, HTTPException, status
 from jose import JWTError
-from sqlalchemy import text
-from sqlalchemy.orm import Session
 
-from app.clients.ssms_client import get_db, row_to_dict
+from app.clients.supabase_client import get_supabase
 from app.helpers.auth_helpers import decode_access_token
 
 
-def get_current_user(
-    authorization: str | None = Header(default=None),
-    db: Session = Depends(get_db),
-) -> dict[str, Any]:
+def get_current_user(authorization: str | None = Header(default=None)) -> dict[str, Any]:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing token")
-
     token = authorization.replace("Bearer ", "", 1).strip()
     try:
         payload = decode_access_token(token)
@@ -28,20 +22,11 @@ def get_current_user(
     if not user_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token payload")
 
-    row = db.execute(
-        text(
-            """
-            SELECT id, username, email, role, status
-            FROM users
-            WHERE id = :id
-            """
-        ),
-        {"id": user_id},
-    ).first()
-    user = row_to_dict(row)
-    if not user:
+    sb = get_supabase()
+    result = sb.table("users").select("id, username, email, role, status").eq("id", user_id).execute()
+    if not result.data:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
-    return user
+    return result.data[0]
 
 
 def require_admin(user: dict = Depends(get_current_user)) -> dict[str, Any]:
@@ -50,10 +35,7 @@ def require_admin(user: dict = Depends(get_current_user)) -> dict[str, Any]:
     return user
 
 
-def get_optional_user(
-    authorization: str | None = Header(default=None),
-    db: Session = Depends(get_db),
-) -> dict[str, Any] | None:
+def get_optional_user(authorization: str | None = Header(default=None)) -> dict[str, Any] | None:
     if not authorization or not authorization.startswith("Bearer "):
         return None
     token = authorization.replace("Bearer ", "", 1).strip()
@@ -64,16 +46,6 @@ def get_optional_user(
     user_id = payload.get("user_id")
     if not user_id:
         return None
-    row = db.execute(
-        text(
-            """
-            SELECT id, username, email, role, status
-            FROM users
-            WHERE id = :id
-            """
-        ),
-        {"id": user_id},
-    ).first()
-    user = row_to_dict(row)
-    return user if user else None
-
+    sb = get_supabase()
+    result = sb.table("users").select("id, username, email, role, status").eq("id", user_id).execute()
+    return result.data[0] if result.data else None

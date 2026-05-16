@@ -1,7 +1,5 @@
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Query
 
-from app.clients.ssms_client import get_db
 from app.schemas.search import SearchQuery, SearchResponse
 from app.services.search_service import SearchService
 
@@ -16,7 +14,5 @@ def search(
     year: int | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=20, ge=1, le=100),
-    db: Session = Depends(get_db),
 ) -> SearchResponse:
-    query = SearchQuery(q=q, category=category, location=location, year=year, page=page, limit=limit)
-    return SearchService.search(db, query)
+    return SearchService.search(SearchQuery(q=q, category=category, location=location, year=year, page=page, limit=limit))

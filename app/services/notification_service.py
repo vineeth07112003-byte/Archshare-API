@@ -1,37 +1,23 @@
 from __future__ import annotations
 
-from sqlalchemy import text
-from sqlalchemy.orm import Session
-
+from app.clients.supabase_client import get_supabase
 from app.schemas.notifications import ListNotificationsResponse, MarkReadResponse, Notification
 
 
 class NotificationService:
     @staticmethod
-    def list_for_user(db: Session, user_id: int) -> ListNotificationsResponse:
-        rows = db.execute(
-            text(
-                """
-                SELECT id, user_id, actor_id, type, post_id, is_read, created_at
-                FROM notifications
-                WHERE user_id=:user_id
-                ORDER BY created_at DESC
-                """
-            ),
-            {"user_id": user_id},
-        ).fetchall()
-        unread = sum(1 for row in rows if not row._mapping["is_read"])
+    def list_for_user(user_id: int) -> ListNotificationsResponse:
+        sb = get_supabase()
+        result = sb.table("notifications").select("*").eq("user_id", user_id).order("created_at", desc=True).execute()
+        rows = result.data
+        unread = sum(1 for r in rows if not r.get("is_read"))
         return ListNotificationsResponse(
-            notifications=[Notification(**dict(row._mapping)) for row in rows],
+            notifications=[Notification(**r) for r in rows],
             unread_count=unread,
         )
 
     @staticmethod
-    def mark_read(db: Session, notification_id: int, user_id: int) -> MarkReadResponse:
-        db.execute(
-            text("UPDATE notifications SET is_read=1 WHERE id=:id AND user_id=:user_id"),
-            {"id": notification_id, "user_id": user_id},
-        )
-        db.commit()
+    def mark_read(notification_id: int, user_id: int) -> MarkReadResponse:
+        sb = get_supabase()
+        sb.table("notifications").update({"is_read": True}).eq("id", notification_id).eq("user_id", user_id).execute()
         return MarkReadResponse()
-
